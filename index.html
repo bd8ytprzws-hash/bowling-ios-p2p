@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="description" content="لعبة بولينق ثنائية ممتعة للهواتف عبر الشبكة المحلية (الواي فاي)." />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#1a120d" />
+  <title>بولينق لشخصين 🎳 | لعب محلي</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;700;800;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- ========== شاشة البداية / اللوبي ========== -->
+    <main id="lobby-screen" class="screen lobby-screen active">
+      <div class="lobby-card">
+        <div class="brand-header">
+          <div class="brand-badge" aria-hidden="true">🎳</div>
+          <h1 class="brand-title">بولينق لشخصين</h1>
+          <p class="brand-subtitle">العب مباشرة مع شريكك بهاتفي الآيفون (بدون كمبيوتر)</p>
+        </div>
+
+        <div id="connection-status" class="conn-pill conn-connecting">
+          <span class="conn-dot"></span>
+          <span id="connection-text">جارٍ تجهيز الاتصال المباشر...</span>
+        </div>
+
+        <section class="form-section" aria-label="إعدادات اللاعب">
+          <label class="field-label" for="player-name-input">اسمك</label>
+          <input
+            id="player-name-input"
+            class="text-input"
+            type="text"
+            maxlength="18"
+            placeholder="مثال: أحمد أو سارة"
+            autocomplete="off"
+          />
+
+          <span class="field-label">لون الكرة</span>
+          <div id="color-picker" class="color-picker" role="radiogroup" aria-label="اختر لون كرة البولينق">
+            <button type="button" class="color-swatch selected" data-color="#c83e37" style="--swatch:#c83e37" aria-label="أحمر ياقوتي"></button>
+            <button type="button" class="color-swatch" data-color="#1f7a8c" style="--swatch:#1f7a8c" aria-label="أزرق محيطي"></button>
+            <button type="button" class="color-swatch" data-color="#d9a441" style="--swatch:#d9a441" aria-label="ذهبي كهرماني"></button>
+            <button type="button" class="color-swatch" data-color="#2e7d5b" style="--swatch:#2e7d5b" aria-label="أخضر زمردي"></button>
+            <button type="button" class="color-swatch" data-color="#2b303a" style="--swatch:#2b303a" aria-label="أسود فحمي"></button>
+          </div>
+        </section>
+
+        <div class="action-group">
+          <button id="btn-create-room" class="btn btn-primary" type="button">
+            إنشاء غرفة جديدة
+          </button>
+
+          <div class="join-row">
+            <input
+              id="room-code-input"
+              class="text-input code-input"
+              type="tel"
+              inputmode="numeric"
+              maxlength="4"
+              placeholder="رمز الغرفة (4 أرقام)"
+              aria-label="رمز الغرفة"
+            />
+            <button id="btn-join-room" class="btn btn-secondary" type="button">
+              انضمام
+            </button>
+          </div>
+
+          <button id="btn-local-mode" class="btn btn-ghost" type="button">
+            اللعب على نفس الهاتف (بالتناوب)
+          </button>
+        </div>
+
+        <p id="lobby-error" class="error-banner hidden" role="alert"></p>
+
+        <div class="lan-hint">
+          <span class="lan-hint-title">نصيحة للآيفون:</span>
+          افتح هذا الرابط من متصفح Safari على الهاتفين؛ من هاتفك اضغط «إنشاء غرفة جديدة» ومن هاتف شريكك أدخل الرمز.
+        </div>
+      </div>
+    </main>
+
+    <!-- ========== شاشة اللعبة ========== -->
+    <section id="game-screen" class="screen game-screen" aria-label="صالة البولينق">
+      <!-- الشريط العلوي -->
+      <header class="game-hud">
+        <div class="hud-top-row">
+          <button id="btn-leave-game" class="icon-btn" type="button" aria-label="العودة للقائمة" title="العودة">
+            ↩
+          </button>
+
+          <div class="room-meta">
+            <span id="hud-mode-label" class="hud-mode">غرفة #----</span>
+            <span id="hud-frame-label" class="hud-frame">الجولة 1 / 10</span>
+          </div>
+
+          <div class="hud-actions">
+            <button id="btn-sound-toggle" class="icon-btn" type="button" aria-label="تبديل الصوت" title="الصوت">
+              🔊
+            </button>
+            <button id="btn-scorecard" class="icon-btn" type="button" aria-label="جدول النتائج الكامل" title="النتائج">
+              📋
+            </button>
+          </div>
+        </div>
+
+        <div class="players-bar">
+          <div id="player-card-0" class="player-chip active">
+            <span class="player-ball-dot" id="p0-dot"></span>
+            <div class="player-chip-info">
+              <span class="player-chip-name" id="p0-name">اللاعب 1</span>
+              <span class="player-chip-sub" id="p0-status">دورك</span>
+            </div>
+            <span class="player-chip-score" id="p0-score">0</span>
+          </div>
+
+          <div class="vs-divider" aria-hidden="true">VS</div>
+
+          <div id="player-card-1" class="player-chip">
+            <span class="player-ball-dot" id="p1-dot"></span>
+            <div class="player-chip-info">
+              <span class="player-chip-name" id="p1-name">اللاعب 2</span>
+              <span class="player-chip-sub" id="p1-status">بانتظار</span>
+            </div>
+            <span class="player-chip-score" id="p1-score">0</span>
+          </div>
+        </div>
+      </header>
+
+      <!-- منطقة مسار البولينق -->
+      <div id="canvas-container" class="canvas-container">
+        <canvas id="bowling-canvas"></canvas>
+
+        <!-- لافتة الاحتفال (سترايك / سبير / في المجرى) -->
+        <div id="event-banner" class="event-banner hidden" aria-live="polite">
+          <span id="event-title" class="event-title">سترايك!</span>
+          <span id="event-sub" class="event-sub">ضربة كاملة</span>
+        </div>
+
+        <!-- رسائل عائمة (إشعارات / رموز) -->
+        <div id="emoji-layer" class="emoji-layer" aria-hidden="true"></div>
+        <div id="toast-bar" class="toast-bar hidden" role="status"></div>
+
+        <!-- بطاقة انتظار انضمام الشريك -->
+        <div id="waiting-overlay" class="overlay-card hidden">
+          <div class="waiting-icon">📱</div>
+          <h2>بانتظار انضمام شريكك</h2>
+          <p>أعطِ شريكك رمز الغرفة ليكتبه على هاتفه الآيفون:</p>
+          <div id="waiting-room-code" class="big-room-code">----</div>
+          <div class="waiting-actions">
+            <button id="btn-copy-link" class="btn btn-primary" type="button">
+              نسخ رابط الغرفة
+            </button>
+            <button id="btn-share-link" class="btn btn-secondary hidden" type="button">
+              مشاركة الرابط
+            </button>
+          </div>
+          <p id="lan-url-display" class="lan-url-text"></p>
+        </div>
+
+        <!-- إرشاد السحب الخفيف -->
+        <div id="swipe-hint" class="swipe-hint">
+          <span id="swipe-hint-text">حرّك الكرة يميناً ويساراً ثم اسحب للأعلى للرمي ⬆️</span>
+        </div>
+      </div>
+
+      <!-- شريط التحكم السفلي -->
+      <footer class="bottom-controls">
+        <div class="spin-control" role="group" aria-label="اتجاه دوران الكرة">
+          <span class="spin-label">اللفّ:</span>
+          <button type="button" class="spin-btn" data-spin="-0.65">↖ يسار</button>
+          <button type="button" class="spin-btn active" data-spin="0">↑ مستقيم</button>
+          <button type="button" class="spin-btn" data-spin="0.65">يمين ↗</button>
+        </div>
+
+        <div id="emoji-bar" class="emoji-bar" role="group" aria-label="تفاعلات سريعة">
+          <button type="button" class="emoji-btn" data-emoji="🔥">🔥</button>
+          <button type="button" class="emoji-btn" data-emoji="👏">👏</button>
+          <button type="button" class="emoji-btn" data-emoji="😂">😂</button>
+          <button type="button" class="emoji-btn" data-emoji="😱">😱</button>
+          <button type="button" class="emoji-btn" data-emoji="🎯">🎯</button>
+        </div>
+      </footer>
+    </section>
+
+    <!-- ========== نافذة جدول النتائج الكامل ========== -->
+    <div id="scorecard-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="scorecard-title">
+      <div class="modal-backdrop" id="scorecard-backdrop"></div>
+      <div class="modal-sheet">
+        <div class="modal-header">
+          <h2 id="scorecard-title">جدول النتائج (10 جولات)</h2>
+          <button id="btn-close-scorecard" class="icon-btn" type="button" aria-label="إغلاق">✕</button>
+        </div>
+        <div id="scorecard-content" class="scorecard-scroll"></div>
+      </div>
+    </div>
+
+    <!-- ========== نافذة نهاية المباراة ========== -->
+    <div id="gameover-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="gameover-title">
+      <div class="modal-backdrop"></div>
+      <div class="modal-sheet gameover-sheet">
+        <div class="trophy-icon" aria-hidden="true">🏆</div>
+        <h2 id="gameover-title">انتهت المباراة!</h2>
+        <p id="gameover-winner-text" class="winner-text"></p>
+
+        <div class="final-scores">
+          <div class="final-score-box" id="final-box-0">
+            <span class="final-name" id="final-name-0">اللاعب 1</span>
+            <span class="final-num" id="final-num-0">0</span>
+          </div>
+          <div class="final-score-box" id="final-box-1">
+            <span class="final-name" id="final-name-1">اللاعب 2</span>
+            <span class="final-num" id="final-num-1">0</span>
+          </div>
+        </div>
+
+        <div class="gameover-actions">
+          <button id="btn-rematch" class="btn btn-primary" type="button">العب مرة أخرى 🎳</button>
+          <button id="btn-gameover-scorecard" class="btn btn-secondary" type="button">عرض جدول النتائج</button>
+          <button id="btn-gameover-home" class="btn btn-ghost" type="button">العودة للوبي</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>
