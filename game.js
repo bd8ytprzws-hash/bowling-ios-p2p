@@ -39,8 +39,10 @@
           homeY: y,
           x,
           y,
+          z: 0,
           vx: 0,
           vy: 0,
+          vz: 0,
           angle: 0,
           vAngle: 0,
           fallProgress: 0, // 0 = واقف، 1 = ساقط بالكامل
@@ -531,6 +533,32 @@
 
   // جسيمات الاحتفال (Confetti)
   let confetti = [];
+  let sparks = [];
+  let ballTrail = [];
+  let shakeTime = 0;
+  let shakeIntensity = 0;
+
+  function triggerShake(intensity = 5, duration = 0.16) {
+    shakeIntensity = Math.max(shakeIntensity, intensity);
+    shakeTime = Math.max(shakeTime, duration);
+  }
+
+  function spawnImpactSparks(wx, wy, count = 8) {
+    const p = project(wx, wy);
+    for (let i = 0; i < count; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 45 + Math.random() * 140;
+      sparks.push({
+        x: p.x,
+        y: p.y - 8 * p.scale,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 45,
+        size: 1.8 + Math.random() * 2.4,
+        life: 0.28 + Math.random() * 0.22,
+        maxLife: 0.5,
+      });
+    }
+  }
 
   // تحكم السحب باللمس
   const aim = {
@@ -1402,6 +1430,28 @@
       }
     }
 
+    // تحديث اهتزاز الكاميرا الخفيف
+    if (shakeTime > 0) {
+      shakeTime = Math.max(0, shakeTime - dt);
+      if (shakeTime === 0) shakeIntensity = 0;
+    }
+
+    // تحديث شرارات الاصطدام
+    for (let i = sparks.length - 1; i >= 0; i--) {
+      const sp = sparks[i];
+      sp.x += sp.vx * dt;
+      sp.y += sp.vy * dt;
+      sp.vy += 320 * dt;
+      sp.life -= dt;
+      if (sp.life <= 0) sparks.splice(i, 1);
+    }
+
+    // تحديث أثر سرعة الكرة
+    for (let i = ballTrail.length - 1; i >= 0; i--) {
+      ballTrail[i].life -= dt * 4.2;
+      if (ballTrail[i].life <= 0) ballTrail.splice(i, 1);
+    }
+
     if (!simRunning) return;
     simTimer += dt;
 
@@ -1415,7 +1465,13 @@
 
       ball.x += ball.vx * dt;
       ball.y += ball.vy * dt;
-      ball.rollRot += ball.vy * dt * 14;
+      ball.rollRot += ball.vy * dt * 15;
+
+      // حفظ أثر ناعم للكرة أثناء الدحرجة السريعة
+      if (!ball.inGutter && Math.hypot(ball.vx, ball.vy) > 0.9) {
+        ballTrail.push({ x: ball.x, y: ball.y, life: 0.55 });
+        if (ballTrail.length > 10) ballTrail.shift();
+      }
 
       // مقاومة خفيفة
       const drag = ball.inGutter ? 0.992 : 0.996;
@@ -1431,6 +1487,7 @@
         ball.vx = 0;
         ball.vy = Math.max(0.95, ball.vy * 0.92);
         sound.playGutter();
+        if (navigator.vibrate) navigator.vibrate(28);
       }
 
       if (ball.inGutter) {
@@ -1465,21 +1522,26 @@
           const relVy = ball.vy - pin.vy;
           const impact = relVx * nx + relVy * ny;
           if (impact > 0) {
-            const impulse = impact * 1.48;
-            pin.vx += nx * impulse + ball.spin * 0.14;
-            pin.vy += ny * impulse + 0.2;
+            const impulse = impact * 1.52;
+            pin.vx += nx * impulse + ball.spin * 0.16;
+            pin.vy += ny * impulse + 0.22;
+            pin.vz = Math.max(pin.vz, Math.min(1.8, impact * 0.72 + Math.random() * 0.35));
             pin.knocked = true;
             pin.standing = false;
-            pin.vAngle = (nx >= 0 ? 1 : -1) * (4 + Math.random() * 6);
+            pin.vAngle = (nx >= 0 ? 1 : -1) * (5 + Math.random() * 7);
 
             // انحراف خفيف جداً للكرة لأنها أثقل من الدبوس
-            ball.vx -= nx * impulse * 0.12;
-            ball.vy -= ny * impulse * 0.06;
+            ball.vx -= nx * impulse * 0.11;
+            ball.vy -= ny * impulse * 0.055;
 
             const key = `b-${pin.id}`;
             if (!hitPairs.has(key)) {
               hitPairs.add(key);
-              sound.playPinHit(Math.min(1, impact / 1.8));
+              const strength = Math.min(1, impact / 1.7);
+              sound.playPinHit(strength);
+              spawnImpactSparks(pin.x, pin.y, 7);
+              triggerShake(3.2 + strength * 4.5, 0.14);
+              if (navigator.vibrate) navigator.vibrate(Math.round(14 + strength * 22));
             }
           }
         }
@@ -1510,27 +1572,30 @@
           const rvy = b.vy - a.vy;
           const velAlong = rvx * nx + rvy * ny;
           if (velAlong < 0) {
-            const imp = -velAlong * 0.88;
+            const imp = -velAlong * 0.9;
             a.vx -= nx * imp;
             a.vy -= ny * imp;
             b.vx += nx * imp;
             b.vy += ny * imp;
 
-            if (imp > 0.16) {
+            if (imp > 0.15) {
               if (!a.knocked) {
                 a.knocked = true;
                 a.standing = false;
-                a.vAngle = (Math.random() > 0.5 ? 1 : -1) * (3 + Math.random() * 5);
+                a.vz = Math.max(a.vz, imp * 0.42);
+                a.vAngle = (Math.random() > 0.5 ? 1 : -1) * (4 + Math.random() * 6);
               }
               if (!b.knocked) {
                 b.knocked = true;
                 b.standing = false;
-                b.vAngle = (Math.random() > 0.5 ? 1 : -1) * (3 + Math.random() * 5);
+                b.vz = Math.max(b.vz, imp * 0.42);
+                b.vAngle = (Math.random() > 0.5 ? 1 : -1) * (4 + Math.random() * 6);
               }
               const key = `${i}-${j}`;
               if (!hitPairs.has(key)) {
                 hitPairs.add(key);
-                sound.playPinHit(Math.min(1, imp / 1.2));
+                sound.playPinHit(Math.min(1, imp / 1.15));
+                spawnImpactSparks((a.x + b.x) * 0.5, (a.y + b.y) * 0.5, 4);
               }
             }
           }
@@ -1538,7 +1603,7 @@
       }
     }
 
-    // تحديث حركة الدبابيس
+    // تحديث حركة الدبابيس (بما في ذلك الارتداد العمودي 3D)
     for (const pin of pins) {
       if (!pin.active) continue;
       pin.x += pin.vx * dt;
@@ -1546,10 +1611,23 @@
       pin.vx *= Math.pow(0.92, dt * 60);
       pin.vy *= Math.pow(0.92, dt * 60);
       pin.angle += pin.vAngle * dt;
-      pin.vAngle *= Math.pow(0.93, dt * 60);
+      pin.vAngle *= Math.pow(0.935, dt * 60);
+
+      if (pin.z > 0 || pin.vz !== 0) {
+        pin.z += pin.vz * dt;
+        pin.vz -= 4.8 * dt; // جاذبية واقعية
+        if (pin.z <= 0) {
+          pin.z = 0;
+          if (Math.abs(pin.vz) > 0.38) {
+            pin.vz = -pin.vz * 0.32;
+          } else {
+            pin.vz = 0;
+          }
+        }
+      }
 
       if (pin.knocked) {
-        pin.fallProgress = Math.min(1, pin.fallProgress + dt * 3.8);
+        pin.fallProgress = Math.min(1, pin.fallProgress + dt * 3.9);
       }
 
       // إسقاط تلقائي إذا انزاح الدبوس كثيراً
@@ -1562,7 +1640,8 @@
       // جدار خلفي
       if (pin.y > LANE.backWallY + 0.05) {
         pin.y = LANE.backWallY + 0.05;
-        pin.vy *= -0.25;
+        pin.vy *= -0.32;
+        pin.vz = Math.max(pin.vz, 0.25);
       }
     }
 
@@ -1698,24 +1777,54 @@
     const wTL = project(-LANE.halfWidth, LANE.worldMaxY);
     const wTR = project(LANE.halfWidth, LANE.worldMaxY);
 
+    // حواف معدنية داخلية تفصل المسار عن المجرى الجانبي
+    ctx.strokeStyle = 'rgba(217, 164, 65, 0.35)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(wBL.x - 1, wBL.y);
+    ctx.lineTo(wTL.x - 1, wTL.y);
+    ctx.moveTo(wBR.x + 1, wBR.y);
+    ctx.lineTo(wTR.x + 1, wTR.y);
+    ctx.stroke();
+
+    // ألواح خشب القيقب المتبادلة (39 لوحاً مجمعة بصرياً إلى 18 لوحاً واقعياً)
+    const planks = 18;
+    const plankTones = ['#d9a252', '#cf9648', '#e1ad60', '#c88e42'];
+    for (let i = 0; i < planks; i++) {
+      const x1 = -LANE.halfWidth + (i / planks) * (LANE.halfWidth * 2);
+      const x2 = -LANE.halfWidth + ((i + 1) / planks) * (LANE.halfWidth * 2);
+      const pBL = project(x1, 0);
+      const pBR = project(x2, 0);
+      const pTR = project(x2, LANE.worldMaxY);
+      const pTL = project(x1, LANE.worldMaxY);
+      ctx.beginPath();
+      ctx.moveTo(pBL.x, pBL.y);
+      ctx.lineTo(pBR.x, pBR.y);
+      ctx.lineTo(pTR.x, pTR.y);
+      ctx.lineTo(pTL.x, pTL.y);
+      ctx.closePath();
+      ctx.fillStyle = plankTones[(i * 3 + (i % 2)) % plankTones.length];
+      ctx.fill();
+    }
+
+    // تدرج عمق وإضاءة دافئة على طول المسار
     ctx.beginPath();
     ctx.moveTo(wBL.x, wBL.y);
     ctx.lineTo(wBR.x, wBR.y);
     ctx.lineTo(wTR.x, wTR.y);
     ctx.lineTo(wTL.x, wTL.y);
     ctx.closePath();
-    const woodGrad = ctx.createLinearGradient(0, wTL.y, 0, wBL.y);
-    woodGrad.addColorStop(0, '#b57b3c');
-    woodGrad.addColorStop(0.28, '#e3b56c');
-    woodGrad.addColorStop(0.62, '#d8a156');
-    woodGrad.addColorStop(1, '#bd8340');
-    ctx.fillStyle = woodGrad;
+    const depthShade = ctx.createLinearGradient(0, wTL.y, 0, wBL.y);
+    depthShade.addColorStop(0, 'rgba(38, 22, 8, 0.34)');
+    depthShade.addColorStop(0.22, 'rgba(255, 240, 200, 0.14)');
+    depthShade.addColorStop(0.55, 'rgba(255, 224, 160, 0.04)');
+    depthShade.addColorStop(1, 'rgba(42, 22, 8, 0.24)');
+    ctx.fillStyle = depthShade;
     ctx.fill();
 
-    // خطوط ألواح الخشب
-    ctx.strokeStyle = 'rgba(84, 46, 15, 0.16)';
-    ctx.lineWidth = 1;
-    const planks = 14;
+    // خطوط فواصل ألواح الخشب الدقيقة
+    ctx.strokeStyle = 'rgba(72, 38, 12, 0.18)';
+    ctx.lineWidth = 0.9;
     for (let i = 1; i < planks; i++) {
       const wx = -LANE.halfWidth + (i / planks) * (LANE.halfWidth * 2);
       const p1 = project(wx, 0);
@@ -1726,42 +1835,62 @@
       ctx.stroke();
     }
 
-    // لمعان الإضاءة العلوية على المسار
+    // لمعان طبقة الزيت والورنيش (Oil Pattern Sheen)
     const sheen = ctx.createLinearGradient(wTL.x, 0, wTR.x, 0);
-    sheen.addColorStop(0, 'rgba(255, 240, 200, 0)');
-    sheen.addColorStop(0.45, 'rgba(255, 248, 224, 0.18)');
-    sheen.addColorStop(0.55, 'rgba(255, 248, 224, 0.18)');
-    sheen.addColorStop(1, 'rgba(255, 240, 200, 0)');
+    sheen.addColorStop(0, 'rgba(255, 244, 214, 0)');
+    sheen.addColorStop(0.25, 'rgba(255, 244, 214, 0.07)');
+    sheen.addColorStop(0.46, 'rgba(255, 250, 232, 0.24)');
+    sheen.addColorStop(0.54, 'rgba(255, 250, 232, 0.24)');
+    sheen.addColorStop(0.75, 'rgba(255, 244, 214, 0.07)');
+    sheen.addColorStop(1, 'rgba(255, 244, 214, 0)');
     ctx.fillStyle = sheen;
     ctx.fill();
+
+    // إضاءة كشاف علوي دافئ فوق منطقة الدبابيس
+    const deckCenter = project(0, LANE.headPinY + 0.1);
+    const spot = ctx.createRadialGradient(
+      deckCenter.x, deckCenter.y - 12, 8,
+      deckCenter.x, deckCenter.y, laneRect.width * 0.42
+    );
+    spot.addColorStop(0, 'rgba(255, 244, 206, 0.28)');
+    spot.addColorStop(0.55, 'rgba(255, 224, 150, 0.08)');
+    spot.addColorStop(1, 'rgba(255, 224, 150, 0)');
+    ctx.fillStyle = spot;
+    ctx.fillRect(0, 0, viewW, viewH * 0.55);
 
     // خط الرمي (Foul Line)
     const fL = project(-LANE.halfWidth, LANE.foulLineY);
     const fR = project(LANE.halfWidth, LANE.foulLineY);
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.35)';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(fL.x, fL.y + 1);
+    ctx.lineTo(fR.x, fR.y + 1);
+    ctx.stroke();
     ctx.strokeStyle = '#c83e37';
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 2.8;
     ctx.beginPath();
     ctx.moveTo(fL.x, fL.y);
     ctx.lineTo(fR.x, fR.y);
     ctx.stroke();
 
     // نقاط البداية (Approach dots)
-    ctx.fillStyle = '#4a2b13';
+    ctx.fillStyle = '#3b210e';
     for (let i = -3; i <= 3; i++) {
       const dp = project(i * 0.11, 0.18);
       ctx.beginPath();
-      ctx.arc(dp.x, dp.y, 2.4 * dp.scale, 0, Math.PI * 2);
+      ctx.arc(dp.x, dp.y, 2.7 * dp.scale, 0, Math.PI * 2);
       ctx.fill();
     }
 
     // أسهم التوجيه السبعة (Target Arrows)
-    ctx.fillStyle = 'rgba(72, 38, 12, 0.78)';
+    ctx.fillStyle = 'rgba(58, 30, 10, 0.82)';
     for (let i = -3; i <= 3; i++) {
       const wx = i * 0.1;
       const wy = LANE.arrowsY - Math.abs(i) * 0.035;
-      const tip = project(wx, wy + 0.075);
-      const left = project(wx - 0.022, wy);
-      const right = project(wx + 0.022, wy);
+      const tip = project(wx, wy + 0.082);
+      const left = project(wx - 0.023, wy);
+      const right = project(wx + 0.023, wy);
       ctx.beginPath();
       ctx.moveTo(tip.x, tip.y);
       ctx.lineTo(left.x, left.y);
@@ -1773,7 +1902,10 @@
     // صندوق الدبابيس الخلفي (Pit dark hood)
     const pBL = project(-LANE.gutterHalfWidth, LANE.backWallY);
     const pBR = project(LANE.gutterHalfWidth, LANE.backWallY);
-    ctx.fillStyle = '#140e0a';
+    const hoodGrad = ctx.createLinearGradient(0, tL.y - 6, 0, pBL.y);
+    hoodGrad.addColorStop(0, '#0a0705');
+    hoodGrad.addColorStop(1, '#1d140e');
+    ctx.fillStyle = hoodGrad;
     ctx.beginPath();
     ctx.moveTo(pBL.x, pBL.y);
     ctx.lineTo(pBR.x, pBR.y);
@@ -1782,9 +1914,9 @@
     ctx.closePath();
     ctx.fill();
 
-    // شريط نيون ذهبي خفيف في العمق
-    ctx.strokeStyle = 'rgba(217, 164, 65, 0.65)';
-    ctx.lineWidth = 2;
+    // شريط إضاءة ذهبي دافئ في العمق
+    ctx.strokeStyle = 'rgba(233, 185, 86, 0.78)';
+    ctx.lineWidth = 2.4;
     ctx.beginPath();
     ctx.moveTo(pBL.x, pBL.y);
     ctx.lineTo(pBR.x, pBR.y);
@@ -1831,124 +1963,205 @@
     for (const pin of sorted) {
       const p = project(pin.x, pin.y);
       const s = p.scale;
-      const pinH = 44 * s;
-      const bodyW = 11.5 * s;
+      const pinH = 46 * s;
+      const bodyW = 11.8 * s;
+      const liftPx = (pin.z || 0) * 62 * s;
 
+      // انعكاس خافت للدبوس على الخشب المصقول (للدبابيس الواقفة أو القريبة من الأرض)
+      if (!pin.knocked || pin.z < 0.08) {
+        ctx.save();
+        ctx.translate(p.x, p.y + 2 * s);
+        ctx.globalAlpha = pin.knocked ? 0.08 : 0.16;
+        ctx.scale(1, -0.38);
+        ctx.beginPath();
+        ctx.ellipse(0, -pinH * 0.45, bodyW * 0.72, pinH * 0.48, 0, 0, Math.PI * 2);
+        ctx.fillStyle = '#fff9ec';
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // ظل الدبوس الواقعي (يبعد ويضعف كلما ارتفع الدبوس في الهواء)
       ctx.save();
       ctx.translate(p.x, p.y);
-
-      // ظل الدبوس
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+      const shadowScale = Math.max(0.5, 1 - (pin.z || 0) * 0.65);
+      ctx.fillStyle = `rgba(0, 0, 0, ${0.32 * shadowScale})`;
       ctx.beginPath();
-      ctx.ellipse(0, 2 * s, bodyW * 1.05, 4.5 * s, 0, 0, Math.PI * 2);
+      ctx.ellipse((pin.z || 0) * 14 * s, 2 * s, bodyW * 1.12 * shadowScale, 4.8 * s * shadowScale, 0, 0, Math.PI * 2);
       ctx.fill();
+      ctx.restore();
 
-      // إمالة الدبوس عند السقوط
-      const fallTilt = pin.fallProgress * 1.38;
-      ctx.rotate(pin.angle * 0.22 + (pin.knocked ? (pin.vAngle >= 0 ? fallTilt : -fallTilt) : 0));
-      const heightFactor = 1 - pin.fallProgress * 0.35;
+      ctx.save();
+      ctx.translate(p.x, p.y - liftPx);
+
+      // إمالة ودوران الدبوس عند السقوط
+      const fallTilt = pin.fallProgress * 1.42;
+      ctx.rotate(pin.angle * 0.25 + (pin.knocked ? (pin.vAngle >= 0 ? fallTilt : -fallTilt) : 0));
+      const heightFactor = 1 - pin.fallProgress * 0.34;
       ctx.scale(1, heightFactor);
 
-      // جسم الدبوس الأبيض
+      // جسم الدبوس الأبيض المصقول
       ctx.beginPath();
       ctx.moveTo(-bodyW * 0.55, 0);
-      ctx.quadraticCurveTo(-bodyW * 0.95, -pinH * 0.32, -bodyW * 0.36, -pinH * 0.66);
-      ctx.quadraticCurveTo(-bodyW * 0.5, -pinH * 0.92, 0, -pinH);
-      ctx.quadraticCurveTo(bodyW * 0.5, -pinH * 0.92, bodyW * 0.36, -pinH * 0.66);
-      ctx.quadraticCurveTo(bodyW * 0.95, -pinH * 0.32, bodyW * 0.55, 0);
+      ctx.quadraticCurveTo(-bodyW * 0.98, -pinH * 0.32, -bodyW * 0.35, -pinH * 0.66);
+      ctx.quadraticCurveTo(-bodyW * 0.5, -pinH * 0.94, 0, -pinH);
+      ctx.quadraticCurveTo(bodyW * 0.5, -pinH * 0.94, bodyW * 0.35, -pinH * 0.66);
+      ctx.quadraticCurveTo(bodyW * 0.98, -pinH * 0.32, bodyW * 0.55, 0);
       ctx.closePath();
 
       const grad = ctx.createLinearGradient(-bodyW, 0, bodyW, 0);
-      grad.addColorStop(0, '#cfc7ba');
-      grad.addColorStop(0.35, '#fffdf7');
-      grad.addColorStop(0.75, '#f2eadf');
-      grad.addColorStop(1, '#b8afa1');
+      grad.addColorStop(0, '#c3b9aa');
+      grad.addColorStop(0.28, '#fffef9');
+      grad.addColorStop(0.58, '#f5eee4');
+      grad.addColorStop(1, '#a99f91');
       ctx.fillStyle = grad;
       ctx.fill();
-      ctx.strokeStyle = 'rgba(60, 40, 20, 0.28)';
-      ctx.lineWidth = 1;
+      ctx.strokeStyle = 'rgba(54, 34, 16, 0.28)';
+      ctx.lineWidth = 0.9;
       ctx.stroke();
+
+      // لمعة علوية بيضاء ناعمة
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+      ctx.beginPath();
+      ctx.ellipse(-bodyW * 0.22, -pinH * 0.42, bodyW * 0.16, pinH * 0.24, -0.06, 0, Math.PI * 2);
+      ctx.fill();
 
       // الشريط الأحمر الكلاسيكي حول الرقبة
       ctx.strokeStyle = '#c83e37';
-      ctx.lineWidth = 2.8 * s;
+      ctx.lineWidth = 2.9 * s;
       ctx.beginPath();
-      ctx.moveTo(-bodyW * 0.38, -pinH * 0.66);
-      ctx.lineTo(bodyW * 0.38, -pinH * 0.66);
+      ctx.moveTo(-bodyW * 0.37, -pinH * 0.66);
+      ctx.lineTo(bodyW * 0.37, -pinH * 0.66);
       ctx.stroke();
 
-      ctx.strokeStyle = '#c83e37';
+      ctx.strokeStyle = '#a82d27';
       ctx.lineWidth = 1.6 * s;
       ctx.beginPath();
-      ctx.moveTo(-bodyW * 0.42, -pinH * 0.56);
-      ctx.lineTo(bodyW * 0.42, -pinH * 0.56);
+      ctx.moveTo(-bodyW * 0.41, -pinH * 0.56);
+      ctx.lineTo(bodyW * 0.41, -pinH * 0.56);
       ctx.stroke();
 
       ctx.restore();
     }
   }
 
+  function drawBallTrail() {
+    if (ballTrail.length === 0 || ball.hidden) return;
+    ctx.save();
+    for (const pt of ballTrail) {
+      const p = project(pt.x, pt.y);
+      const r = (LANE.ballRadius / LANE.gutterHalfWidth) * (laneRect.width * 0.5) * p.scale * 0.85;
+      ctx.fillStyle = ball.color;
+      ctx.globalAlpha = pt.life * 0.22;
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y + r * 0.22, r * 0.82, r * 0.48, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   function drawBall() {
     if (ball.hidden) return;
     const p = project(ball.x, ball.y);
-    const r = (LANE.ballRadius / LANE.gutterHalfWidth) * (laneRect.width * 0.5) * p.scale * 1.12;
+    const r = (LANE.ballRadius / LANE.gutterHalfWidth) * (laneRect.width * 0.5) * p.scale * 1.14;
 
     ctx.save();
     ctx.translate(p.x, p.y);
 
-    // ظل الكرة
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
+    // انعكاس الكرة على الخشب المصقول
+    ctx.save();
+    ctx.globalAlpha = 0.2;
+    ctx.fillStyle = ball.color;
     ctx.beginPath();
-    ctx.ellipse(2 * p.scale, r * 0.72, r * 0.96, r * 0.36, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, r * 0.96, r * 0.72, r * 0.24, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // ظل الكرة
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+    ctx.beginPath();
+    ctx.ellipse(2 * p.scale, r * 0.72, r * 0.98, r * 0.34, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // جسم الكرة اللامع
-    const grad = ctx.createRadialGradient(-r * 0.32, -r * 0.35, r * 0.1, 0, 0, r);
-    grad.addColorStop(0, 'rgba(255, 255, 255, 0.78)');
-    grad.addColorStop(0.24, ball.color);
-    grad.addColorStop(0.84, ball.color);
-    grad.addColorStop(1, 'rgba(0, 0, 0, 0.8)');
+    // جسم الكرة اللامع (رخامي متدرج)
+    const grad = ctx.createRadialGradient(-r * 0.34, -r * 0.36, r * 0.08, 0, 0, r);
+    grad.addColorStop(0, 'rgba(255, 255, 255, 0.86)');
+    grad.addColorStop(0.22, ball.color);
+    grad.addColorStop(0.78, ball.color);
+    grad.addColorStop(1, 'rgba(0, 0, 0, 0.85)');
 
     ctx.beginPath();
     ctx.arc(0, 0, r, 0, Math.PI * 2);
     ctx.fillStyle = grad;
     ctx.fill();
 
-    // ثقوب الأصابع الثلاثة التي تدور مع حركة الكرة
+    // تموجات لؤلؤية خفيفة داخل الكرة + ثقوب الأصابع الدوارة
     ctx.save();
     ctx.beginPath();
     ctx.arc(0, 0, r, 0, Math.PI * 2);
     ctx.clip();
 
-    const holeOffsetY = Math.sin(ball.rollRot) * r * 0.52;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+    ctx.lineWidth = Math.max(1.5, r * 0.12);
+    ctx.beginPath();
+    ctx.arc(-r * 0.2 + Math.sin(ball.rollRot * 0.4) * r * 0.18, r * 0.15, r * 0.62, 0.4, 2.2);
+    ctx.stroke();
+
+    const holeOffsetY = Math.sin(ball.rollRot) * r * 0.56;
+    const holeOffsetX = Math.sin(ball.rollRot * 0.5) * ball.spin * r * 0.25;
     const holeVis = Math.cos(ball.rollRot);
     if (holeVis > -0.35) {
-      ctx.fillStyle = 'rgba(12, 8, 6, 0.72)';
-      const hr = Math.max(1.8, r * 0.11);
+      ctx.fillStyle = 'rgba(10, 6, 4, 0.78)';
+      const hr = Math.max(1.9, r * 0.115);
       ctx.beginPath();
-      ctx.arc(-r * 0.16, -r * 0.22 + holeOffsetY * 0.45, hr, 0, Math.PI * 2);
-      ctx.arc(r * 0.16, -r * 0.22 + holeOffsetY * 0.45, hr, 0, Math.PI * 2);
-      ctx.arc(0, r * 0.08 + holeOffsetY * 0.45, hr * 1.15, 0, Math.PI * 2);
+      ctx.arc(-r * 0.16 + holeOffsetX, -r * 0.22 + holeOffsetY * 0.45, hr, 0, Math.PI * 2);
+      ctx.arc(r * 0.16 + holeOffsetX, -r * 0.22 + holeOffsetY * 0.45, hr, 0, Math.PI * 2);
+      ctx.arc(holeOffsetX, r * 0.08 + holeOffsetY * 0.45, hr * 1.18, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
+
+    // بريق الإضاءة العلوية المقوّس
+    ctx.fillStyle = 'rgba(255, 252, 240, 0.48)';
+    ctx.beginPath();
+    ctx.ellipse(-r * 0.34, -r * 0.38, r * 0.26, r * 0.13, -0.6, 0, Math.PI * 2);
+    ctx.fill();
 
     ctx.restore();
   }
 
   function drawSweepBar() {
     if (!sweep.active) return;
-    const wy = LANE.backWallY - sweep.y * 0.55;
+    const wy = LANE.backWallY - sweep.y * 0.58;
     const l = project(-LANE.halfWidth - 0.04, wy);
     const r = project(LANE.halfWidth + 0.04, wy);
 
     ctx.save();
-    ctx.fillStyle = '#241b15';
+    // ظل ذراع التنظيف
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+    ctx.fillRect(l.x, l.y + 8, r.x - l.x, 8);
+    // جسم الذراع المعدني
+    const barGrad = ctx.createLinearGradient(0, l.y - 12, 0, l.y + 8);
+    barGrad.addColorStop(0, '#3a2d22');
+    barGrad.addColorStop(0.5, '#1d1510');
+    barGrad.addColorStop(1, '#4b3828');
+    ctx.fillStyle = barGrad;
     ctx.strokeStyle = '#d9a441';
     ctx.lineWidth = 2;
     ctx.fillRect(l.x, l.y - 12, r.x - l.x, 20);
     ctx.strokeRect(l.x, l.y - 12, r.x - l.x, 20);
     ctx.restore();
+  }
+
+  function drawSparks() {
+    for (const sp of sparks) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, sp.life / sp.maxLife);
+      ctx.fillStyle = '#ffe299';
+      ctx.beginPath();
+      ctx.arc(sp.x, sp.y, sp.size, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
   }
 
   function drawConfetti() {
@@ -1965,11 +2178,20 @@
 
   function renderFrame() {
     ctx.clearRect(0, 0, viewW, viewH);
+    ctx.save();
+    if (shakeTime > 0) {
+      const sx = (Math.random() - 0.5) * shakeIntensity * 2;
+      const sy = (Math.random() - 0.5) * shakeIntensity * 2;
+      ctx.translate(sx, sy);
+    }
     drawLane();
     drawAimGuide();
     drawPins();
     drawSweepBar();
+    drawBallTrail();
     drawBall();
+    drawSparks();
+    ctx.restore();
     drawConfetti();
   }
 
