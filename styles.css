@@ -49,7 +49,7 @@ html, body {
     radial-gradient(ellipse at 50% -10%, rgba(217, 164, 65, 0.16), transparent 60%),
     radial-gradient(ellipse at 50% 110%, rgba(200, 62, 55, 0.08), transparent 55%);
   color: var(--text-cream);
-  font-family: 'Cairo', -apple-system, BlinkMacSystemFont, 'SF Pro Arabic', 'Segoe UI', sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Arabic', 'Geeza Pro', 'Segoe UI', Tahoma, sans-serif;
   user-select: none;
   -webkit-user-select: none;
 }

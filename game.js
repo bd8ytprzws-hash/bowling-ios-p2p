@@ -565,18 +565,61 @@
     return `${cleanBase}?room=${app.roomCode}`;
   }
 
+  let peerLoadPromise = null;
+
+  function loadPeerJS() {
+    if (window.Peer) return Promise.resolve(window.Peer);
+    if (peerLoadPromise) return peerLoadPromise;
+
+    const urls = [
+      'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js',
+      'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js',
+    ];
+
+    peerLoadPromise = new Promise((resolve, reject) => {
+      let idx = 0;
+      const tryNext = () => {
+        if (window.Peer) {
+          resolve(window.Peer);
+          return;
+        }
+        if (idx >= urls.length) {
+          peerLoadPromise = null;
+          reject(new Error('peerjs_load_failed'));
+          return;
+        }
+        const script = document.createElement('script');
+        script.src = urls[idx++];
+        script.async = true;
+        script.onload = () => (window.Peer ? resolve(window.Peer) : tryNext());
+        script.onerror = () => tryNext();
+        document.head.appendChild(script);
+      };
+      tryNext();
+    });
+
+    return peerLoadPromise;
+  }
+
+  function isStaticHost() {
+    const h = window.location.hostname || '';
+    return (
+      window.location.protocol === 'file:' ||
+      h.endsWith('github.io') ||
+      h.endsWith('pages.dev') ||
+      h.endsWith('netlify.app') ||
+      h.endsWith('vercel.app')
+    );
+  }
+
   function initTransport() {
-    if (window.location.protocol === 'file:') {
-      if (window.Peer) {
-        enableP2PMode();
-      } else {
-        setConnUI('offline', 'وضع اللعب على نفس الهاتف متاح');
-      }
+    if (isStaticHost()) {
+      enableP2PMode();
       return;
     }
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 1400);
+    const timer = setTimeout(() => controller.abort(), 900);
 
     fetch('/api/info', { signal: controller.signal })
       .then((r) => {
@@ -606,10 +649,20 @@
     if (window.Peer) {
       app.wsConnected = true;
       setConnUI('online', 'جاهز للاتصال المباشر بين الهاتفين ✓');
-    } else {
-      app.wsConnected = false;
-      setConnUI('offline', 'تعذّر تحميل مكتبة الاتصال المباشر');
+      return;
     }
+
+    app.wsConnected = false;
+    setConnUI('connecting', 'جارٍ تجهيز الاتصال المباشر...');
+    loadPeerJS()
+      .then(() => {
+        app.wsConnected = true;
+        setConnUI('online', 'جاهز للاتصال المباشر بين الهاتفين ✓');
+      })
+      .catch(() => {
+        app.wsConnected = false;
+        setConnUI('offline', 'الاتصال المباشر غير متاح — يمكنك اللعب على نفس الهاتف');
+      });
   }
 
   function updateWaitingRoomUrl() {
